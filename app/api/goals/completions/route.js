@@ -1,7 +1,9 @@
-import { sql } from '@/lib/db';
+import { neon } from '@neondatabase/serverless';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { NextResponse } from 'next/server';
+
+const sql = neon(process.env.DATABASE_URL);
 
 // POST toggle completion
 export async function POST(request) {
@@ -30,7 +32,7 @@ export async function POST(request) {
       SELECT * FROM goals WHERE id = ${goalId} AND user_id = ${userId}
     `;
 
-    if (goalCheck.rows.length === 0) {
+    if (goalCheck.length === 0) {
       return NextResponse.json(
         { error: 'Goal not found' },
         { status: 404 }
@@ -43,7 +45,7 @@ export async function POST(request) {
       WHERE goal_id = ${goalId} AND completion_date = ${date}
     `;
 
-    if (existingCompletion.rows.length > 0) {
+    if (existingCompletion.length > 0) {
       // Delete completion (toggle off)
       await sql`
         DELETE FROM completions 
@@ -67,7 +69,7 @@ export async function POST(request) {
   } catch (error) {
     console.error('Toggle completion error:', error);
     return NextResponse.json(
-      { error: 'Internal server error' },
+      { error: 'Internal server error', details: error.message },
       { status: 500 }
     );
   }

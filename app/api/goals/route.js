@@ -1,7 +1,9 @@
-import { sql } from '@/lib/db';
+import { neon } from '@neondatabase/serverless';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { NextResponse } from 'next/server';
+
+const sql = neon(process.env.DATABASE_URL);
 
 // GET all goals for user
 export async function GET(request) {
@@ -18,22 +20,22 @@ export async function GET(request) {
     const userId = session.user.id;
 
     // Get all goals with their completions
-    const goalsResult = await sql`
-      SELECT g.*, 
+    const goals = await sql`
+      SELECT g.id, g.name, g.priority, g.deadline, g.start_date,
         COALESCE(
-          json_agg(
-            c.completion_date ORDER BY c.completion_date
-          ) FILTER (WHERE c.completion_date IS NOT NULL),
-          '[]'
+          (
+            SELECT json_agg(c.completion_date ORDER BY c.completion_date)
+            FROM completions c
+            WHERE c.goal_id = g.id
+          ),
+          '[]'::json
         ) as completions
       FROM goals g
-      LEFT JOIN completions c ON g.id = c.goal_id
       WHERE g.user_id = ${userId}
-      GROUP BY g.id
       ORDER BY g.created_at DESC
     `;
 
-    const goals = goalsResult.rows.map(goal => ({
+    const formattedGoals = goals.map(goal => ({
       id: goal.id.toString(),
       name: goal.name,
       priority: goal.priority,
@@ -42,11 +44,11 @@ export async function GET(request) {
       completions: goal.completions || []
     }));
 
-    return NextResponse.json({ goals });
+    return NextResponse.json({ goals: formattedGoals });
   } catch (error) {
     console.error('Get goals error:', error);
     return NextResponse.json(
-      { error: 'Internal server error' },
+      { error: 'Internal server error', details: error.message },
       { status: 500 }
     );
   }
@@ -87,11 +89,11 @@ export async function POST(request) {
     `;
 
     const goal = {
-      id: result.rows[0].id.toString(),
-      name: result.rows[0].name,
-      priority: result.rows[0].priority,
-      deadline: result.rows[0].deadline,
-      startDate: result.rows[0].start_date,
+      id: result[0].id.toString(),
+      name: result[0].name,
+      priority: result[0].priority,
+      deadline: result[0].deadline,
+      startDate: result[0].start_date,
       completions: []
     };
 
@@ -99,7 +101,7 @@ export async function POST(request) {
   } catch (error) {
     console.error('Create goal error:', error);
     return NextResponse.json(
-      { error: 'Internal server error' },
+      { error: 'Internal server error', details: error.message },
       { status: 500 }
     );
   }
@@ -133,7 +135,7 @@ export async function DELETE(request) {
       SELECT * FROM goals WHERE id = ${goalId} AND user_id = ${userId}
     `;
 
-    if (goalCheck.rows.length === 0) {
+    if (goalCheck.length === 0) {
       return NextResponse.json(
         { error: 'Goal not found' },
         { status: 404 }
@@ -146,7 +148,7 @@ export async function DELETE(request) {
   } catch (error) {
     console.error('Delete goal error:', error);
     return NextResponse.json(
-      { error: 'Internal server error' },
+      { error: 'Internal server error', details: error.message },
       { status: 500 }
     );
   }
